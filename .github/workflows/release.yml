@@ -1,0 +1,47 @@
+name: Build macOS preview
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Info.plist
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cinemate-preview
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install playback dependencies
+        run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install mpv ffmpeg
+      - name: Test provider protocols
+        run: python3 -B -m unittest discover -s tests -v
+      - name: Build and verify app
+        run: |
+          ./build.sh "$RUNNER_TEMP/CineMate.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/CineMate.app"
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/CineMate.app" "$RUNNER_TEMP/CineMate-macOS-arm64.zip"
+          unzip -tq "$RUNNER_TEMP/CineMate-macOS-arm64.zip"
+      - name: Publish preview for this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+            exit 0
+          fi
+          gh release create "$tag" "$RUNNER_TEMP/CineMate-macOS-arm64.zip" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "CineMate $tag — macOS preview" \
+            --notes "Apple Silicon preview. Download and unzip CineMate-macOS-arm64.zip. Install runtime dependencies with brew install mpv ffmpeg. Python 3 is required for the companion. See the repository README for features, shortcuts and setup."

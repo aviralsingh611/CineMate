@@ -58,9 +58,9 @@ class APIConversation:
         config = self.config
         base = config["endpoint"]
         key = config.get("apiKey", "")
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        headers = {"Content-Type": "application/json", "Accept": "text/event-stream, application/json"}
         if self.provider == "gemini":
-            url = endpoint(base, "/models/" + urllib.parse.quote(self.model.removeprefix("models/"), safe="") + ":generateContent")
+            url = endpoint(base, "/models/" + urllib.parse.quote(self.model.removeprefix("models/"), safe="") + ":streamGenerateContent") + "?alt=sse"
             headers["x-goog-api-key"] = key
             body = {
                 "systemInstruction": {"parts": [{"text": API_PROMPT}]},
@@ -73,7 +73,7 @@ class APIConversation:
             url = endpoint(base, "/messages")
             headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
             body = {
-                "model": self.model, "max_tokens": 1200, "system": API_PROMPT,
+                "model": self.model, "max_tokens": 1200, "system": API_PROMPT, "stream": True,
                 "messages": [{"role": role, "content": self._content(parts, "anthropic")} for role, parts in turns],
             }
         else:
@@ -81,14 +81,44 @@ class APIConversation:
             if key:
                 headers["Authorization"] = "Bearer " + key
             body = {
-                "model": self.model,
+                "model": self.model, "stream": True,
                 "messages": [{"role": "system", "content": API_PROMPT}] + [
                     {"role": role, "content": self._content(parts, "openai")} for role, parts in turns
                 ],
             }
         req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
         with self.opener.open(req, timeout=ANSWER_TIMEOUT) as response:
-            return json.load(response)
+            content_type = response.headers.get("Content-Type", "")
+            if "text/event-stream" not in content_type:
+                yield self._answer(json.load(response))
+                return
+            for line in response:
+                if not line.startswith(b"data:"):
+                    continue
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    break
+                if data:
+                    yield self._delta(json.loads(data))
+
+    def _delta(self, data):
+        if data.get("error") or data.get("type") == "error":
+            raise ValueError("Provider stream error")
+        if self.provider == "anthropic":
+            if data.get("type") == "content_block_delta":
+                return data.get("delta", {}).get("text", "")
+            return ""
+        if self.provider == "gemini":
+            return "".join(
+                part.get("text", "")
+                for candidate in data.get("candidates", [])
+                for part in candidate.get("content", {}).get("parts", [])
+                if not part.get("thought")
+            )
+        choices = data.get("choices") or []
+        if not choices:
+            return ""
+        return choices[0].get("delta", {}).get("content") or ""
 
     def _answer(self, data):
         if self.provider == "gemini":
@@ -108,13 +138,17 @@ class APIConversation:
         turns = self.history + [("user", content)]
         yield "status", f"Thinking with {self.model}…"
         try:
-            answer = self._answer(self._request(turns)).strip()
+            pieces = []
+            for delta in self._request(turns):
+                if delta:
+                    pieces.append(delta)
+                    yield "text", delta
+            answer = "".join(pieces).strip()
             if not answer:
                 self.failed = not self.history
                 yield "error", "The model returned no answer. Try another model or question."
                 return
             self.history = turns + [("assistant", [{"type": "text", "text": answer}])]
-            yield "text", answer
         except urllib.error.HTTPError as error:
             self.failed = not self.history
             # Some server error bodies echo credentials or submitted video content.

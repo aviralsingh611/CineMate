@@ -155,10 +155,10 @@ struct AISettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 12) {
-                Image(systemName: "sparkles").font(.system(size: 26, weight: .medium)).foregroundStyle(.mint)
+                Image(systemName: "gearshape").font(.system(size: 24, weight: .medium)).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("AI provider").font(.title2.weight(.semibold))
-                    Text("Choose the intelligence behind your movie companion.").font(.subheadline).foregroundStyle(.secondary)
+                    Text("Companion Settings").font(.title2.weight(.semibold))
+                    Text("Select a provider and model.").font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
@@ -202,7 +202,7 @@ struct AISettingsView: View {
                         onSave(draft)
                         dismiss()
                     } catch { self.error = error.localizedDescription }
-                }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(.mint)
+                }.keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).tint(.white.opacity(0.9))
             }
         }
         .padding(26).frame(width: 490).preferredColorScheme(.dark)

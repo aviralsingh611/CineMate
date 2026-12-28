@@ -49,9 +49,9 @@ def main():
                     provider = config["provider"]
                     model = config["model"]
                     if provider == "claude_cli":
-                        engine = Companion(player, model, vision=config.get("vision", True))
+                        engine = Companion(player, model, vision=config.get("vision", True), memory=request.get("memory", ""))
                     else:
-                        engine = Companion(player, model, session_factory=lambda _: APIConversation(config), vision=config.get("vision", True))
+                        engine = Companion(player, model, session_factory=lambda _: APIConversation(config), vision=config.get("vision", True), memory=request.get("memory", ""))
                     player.path = request["path"]
                     player.position = 0.0
                     player.state = "paused"
